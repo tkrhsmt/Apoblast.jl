@@ -111,4 +111,32 @@ end
     @test T == Sym[0 0; 0 0]
     @test sum(D[1, j] * g[j] for j in eachindex(g)) == v
     @test sum(D[2, j] * g[j] for j in eachindex(g)) == diff(v, x) + diff(u, y)
+
+    reflection = Transformation(model, (x, -y), (u, -v))
+    lib = Library(model, (diff(u, x), diff(u, y), diff(v, x), diff(v, y)))
+    result = collect_follower(model, lib, Sym[1], Sym[1], reflection, rotation; print_progress=false)
+    @test result == [Sym[diff(u, x) + diff(v, y)]]
+
+    scale = Transformation(model, (x, y), (u + θ*(sin(x)^2 + cos(x)^2)*u, v); parameter=((θ, Sym(0)),))
+    T, D, g = Apoblast.Core.infinitesimal_trans_matrix(model, scale, θ, Sym[u, v])
+    @test T == Sym[1 0; 0 0]
+    @test isempty(g)
+end
+
+@testset "Apoblast.jl / collect_follower" begin
+    model = Model(("x", "y"), ())
+    x, y = model.coords
+    lhs = Sym[1]
+    lib = Library(model, (x, y, x^2, x*y, y^2))
+    reflection = Transformation(model, (x, -y), ())
+    rotation = Transformation(model, (y, -x), ())
+
+    followers(lib, ts...) = collect_follower(model, lib, lhs, lhs, ts...; print_progress=false)
+    @test followers(lib) == [Sym[t] for t in lib.term]
+    @test followers(lib, reflection, rotation) == [Sym[x^2 + y^2]]
+    @test isempty(followers(Library(model, (y,)), reflection, rotation))
+
+    # An irrational coefficient must remain part of the matrix, not a new term.
+    tilted = Transformation(model, (x + sqrt(Sym(2))*y, -y), ())
+    @test followers(Library(model, (x, y)), tilted) == [Sym[sqrt(Sym(2))*x + y]]
 end
